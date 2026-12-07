@@ -8,7 +8,7 @@ Trying to hide 3D-to-pixel shimmer with MSAA, linear mipmaps, or multisampling b
 
 1. **Switch 1 · 1:1 Texel-Matched Integer Grid (`640x360 -> 3x 1080p`) + Sub-Pixel Camera Snap**: Renders at exact `640x360` so every pixel maps to a crisp `3x3` square at 1080p, snaps the orthographic camera to world texel steps (`ortho_size / 360.0`), and shifts the discarded fractional remainder (`subpixel_shift_uv`) at 1080p for zero-crawl 60 FPS panning.
 2. **Switch 2 · Pure `NEAREST` (Zero MSAA / Zero Mipmap Blur) + Crisp 3-Band Arcade Light**: Disables MSAA and mipmaps completely so pixel textures never smear, preserving every rivet, cyan glass reflection, and crimson wing stripe.
-3. **Switch 3 · Binary 1px Hull-Only Contour + Separate Un-Outlined Bayer Plasma Exhaust**: Draws a solid binary 1px dark-indigo outline strictly around the metal hull mask (zero fuzzy gray halo), while rendering tapered twin plasma jets in a separate additive pass with a 4x4 Bayer pixel taper (never outlined in black ink).
+3. **Switch 3 · Binary 1px Hull-Only Contour + Dual-Buffer PixelFX Thruster Fire**: Draws a solid binary 1px dark-indigo outline strictly around the metal hull mask (zero fuzzy gray halo), and projects the 3D engine nozzles into `640x360` pixel space to render a dual-buffer (`color + light`) PixelFX exhaust — FBM-torn crimson-rimmed plume, 3 breathing Mach shock diamonds, cooling 2-tone flame puffs, warm-lit translucent smoke, velocity-streaking sparks, and a soft radial additive light halo (adapted from `patch-gg/pixelfx` / Hugo Duprez MIT fire recipe).
 
 ## Quick Start
 
@@ -24,10 +24,9 @@ Open the [Live 3D Demo](https://dominonotesexpert.github.io/3d-to-pixel-anti-shi
 ## Key Files
 - `godot_project/shaders/starfighter_triplanar.gdshader` — pure `filter_nearest` triplanar shader + 3-band arcade light
 - `godot_project/shaders/normal_depth_encode.gdshader` — hull-only opaque mask (excludes flames)
-- `godot_project/shaders/thruster_plasma.gdshader` — un-outlined 4x4 Bayer supersonic plasma jet shader
-- `godot_project/shaders/pixel_post_composite.gdshader` — exact `640x360` integer grid + binary 1px hull contour + additive FX composite
+- `godot_project/shaders/pixel_post_composite.gdshader` — exact `640x360` integer grid + binary 1px hull contour + dual-buffer PixelFX thruster fire
 - `godot_project/assets/starfighter_sculpted.glb` — sculpted 3D starfighter model
-- `demo/pixel3d_3switches_lab.html` — self-contained WebGL2 triple-FBO 3D lab (also served at `index.html`)
+- `demo/pixel3d_3switches_lab.html` — self-contained WebGL2 3D lab with identical dual-buffer PixelFX fire (also served at `index.html`)
 
 ## License
 MIT License

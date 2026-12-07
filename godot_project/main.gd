@@ -1,10 +1,10 @@
 extends Node
-## Interactive Razor-Sharp 60 FPS 3D-to-Pixel Starfighter Lab (Godot 4.7.2)
+## Interactive Razor-Sharp 60 FPS 3D-to-Pixel Starfighter Lab + PixelFX Dual-Buffer Thruster VFX (Godot 4.7.2)
 ## Controls:
 ##   1 = Switch 1: 1:1 Texel-Matched Grid (640x360) + Sub-Pixel Camera Snap
 ##   2 = Switch 2: Pure NEAREST (Zero MSAA/Mipmap Blur) + Crisp 3-Band Cel Light
-##   3 = Switch 3: Binary 1px Hull-Only Silhouette Contour (Plasma Exhaust Excluded!)
-##   4 = Compare Bad 8FPS Angle-Snap (feel why angle-stepping tutorials stutter!)
+##   3 = Switch 3: Binary 1px Hull-Only Silhouette Contour
+##   4 = Compare Bad 8FPS Angle-Snap
 ##   Space = Trigger 360-degree continuous barrel roll
 
 const NATIVE_W := 640
@@ -12,15 +12,10 @@ const NATIVE_H := 360
 
 var color_vp: SubViewport
 var nd_vp: SubViewport
-var fx_vp: SubViewport
 var cam_color: Camera3D
 var cam_nd: Camera3D
-var cam_fx: Camera3D
 var ship_color: Node3D
 var ship_nd: Node3D
-var fx_root: Node3D
-var flame_meshes: Array[MeshInstance3D] = []
-var flame_mats: Array[ShaderMaterial] = []
 var jet_mats: Array[ShaderMaterial] = []
 var mat_post: ShaderMaterial
 var mat_nd: ShaderMaterial
@@ -78,40 +73,11 @@ func _setup_ship_mats(node: Node, is_nd: bool, sh_tri: Shader, t_s: Array, t_b: 
 		_setup_ship_mats(c, is_nd, sh_tri, t_s, t_b)
 
 
-func _build_clean_thrusters(parent: Node3D) -> void:
-	var sh_plasma := load("res://shaders/thruster_plasma.gdshader") as Shader
-	var specs := [
-		[0.23, 0.015, 1.75, 2.86, 0.92],
-		[0.14, 0.010, 1.05, 2.84, 1.15],
-	]
-	for side in [-0.66, 0.66]:
-		for s in specs:
-			var mi := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.bottom_radius = s[0]
-			cm.top_radius = s[1]
-			cm.height = s[2]
-			cm.radial_segments = 12
-			cm.cap_top = false
-			cm.cap_bottom = false
-			mi.mesh = cm
-			mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-			mi.position = Vector3(side, 0.0, s[3] + s[2] * 0.5)
-			var mat := ShaderMaterial.new()
-			mat.shader = sh_plasma
-			mat.set_shader_parameter("jet_len", s[2])
-			mat.set_shader_parameter("intensity", s[4])
-			mi.material_override = mat
-			parent.add_child(mi)
-			flame_meshes.append(mi)
-			flame_mats.append(mat)
-
-
-func _build_vp(size_i: Vector2i, transp: bool) -> SubViewport:
+func _build_vp(size_i: Vector2i) -> SubViewport:
 	var vp := SubViewport.new()
 	vp.size = size_i
 	vp.own_world_3d = true
-	vp.transparent_bg = transp
+	vp.transparent_bg = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -153,6 +119,22 @@ func _setup_env_cam(vp: SubViewport, is_lit: bool) -> Camera3D:
 	return cam
 
 
+func _project_nozzle(cam: Camera3D, wp: Vector3, aft_dir_w: Vector3) -> Dictionary:
+	var p2 := cam.unproject_position(wp)
+	var p2_next := cam.unproject_position(wp + aft_dir_w)
+	var d_vec := p2_next - p2
+	var px_per_u := d_vec.length()
+	var dir2 := d_vec.normalized() if px_per_u > 0.001 else Vector2(-0.86, 0.50)
+	var view_p := cam.global_transform.affine_inverse() * wp
+	var view_next := cam.global_transform.affine_inverse() * (wp + aft_dir_w)
+	var lin_d := clampf((-view_p.z - 6.0) / 22.0, 0.0, 1.0)
+	var lin_d_next := clampf((-view_next.z - 6.0) / 22.0, 0.0, 1.0)
+	var d_slope := (lin_d_next - lin_d) / maxf(1.0, px_per_u)
+	var base_px_per_u := float(NATIVE_H) / cam.size
+	var len_scale := clampf(px_per_u / base_px_per_u, 0.55, 1.15)
+	return {"vec4": Vector4(p2.x, p2.y, lin_d, len_scale), "dir": dir2, "slope": d_slope}
+
+
 func _ready() -> void:
 	var sh_tri := load("res://shaders/starfighter_triplanar.gdshader") as Shader
 	var sh_nd := load("res://shaders/normal_depth_encode.gdshader") as Shader
@@ -164,13 +146,10 @@ func _ready() -> void:
 	mat_nd = ShaderMaterial.new()
 	mat_nd.shader = sh_nd
 
-	color_vp = _build_vp(Vector2i(NATIVE_W, NATIVE_H), true)
-	nd_vp = _build_vp(Vector2i(NATIVE_W, NATIVE_H), true)
-	fx_vp = _build_vp(Vector2i(NATIVE_W, NATIVE_H), true)
-
+	color_vp = _build_vp(Vector2i(NATIVE_W, NATIVE_H))
+	nd_vp = _build_vp(Vector2i(NATIVE_W, NATIVE_H))
 	cam_color = _setup_env_cam(color_vp, true)
 	cam_nd = _setup_env_cam(nd_vp, false)
-	cam_fx = _setup_env_cam(fx_vp, false)
 
 	ship_color = _load_glb("res://assets/starfighter_sculpted.glb")
 	_setup_ship_mats(ship_color, false, sh_tri, t_s, t_b)
@@ -180,32 +159,12 @@ func _ready() -> void:
 	_setup_ship_mats(ship_nd, true, sh_tri, t_s, t_b)
 	cam_nd.get_parent().add_child(ship_nd)
 
-	var ship_fx_occ := _load_glb("res://assets/starfighter_sculpted.glb")
-	var occ_mat := StandardMaterial3D.new()
-	occ_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	occ_mat.albedo_color = Color(0, 0, 0, 1)
-	var q := [ship_fx_occ]
-	while not q.is_empty():
-		var n: Node = q.pop_back()
-		if n is MeshInstance3D:
-			if n.name == "AfterburnerOuter" or n.name == "AfterburnerCore":
-				n.visible = false
-			else:
-				n.material_override = occ_mat
-		for c in n.get_children():
-			q.append(c)
-	fx_root = Node3D.new()
-	fx_root.add_child(ship_fx_occ)
-	_build_clean_thrusters(fx_root)
-	cam_fx.get_parent().add_child(fx_root)
-
 	var rect := ColorRect.new()
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mat_post = ShaderMaterial.new()
 	mat_post.shader = sh_post
 	mat_post.set_shader_parameter("color_tex", color_vp.get_texture())
 	mat_post.set_shader_parameter("norm_depth_tex", nd_vp.get_texture())
-	mat_post.set_shader_parameter("fx_tex", fx_vp.get_texture())
 	mat_post.set_shader_parameter("native_res", Vector2(NATIVE_W, NATIVE_H))
 	rect.material = mat_post
 	add_child(rect)
@@ -238,7 +197,7 @@ func _apply_switches() -> void:
 		m.set_shader_parameter("use_cel_ramp", sw2_pure_nearest)
 	mat_post.set_shader_parameter("coarse_before_mode", not sw1_grid_snap)
 	mat_post.set_shader_parameter("enable_outlines", sw3_hull_outline)
-	hud_label.text = "[1] 1:1 Grid+CamSnap:%s  [2] Pure NEAREST (0 Blur):%s  [3] 1px Hull Edge:%s  [4] Bad 8FPS:%s  [Space] Roll" % [
+	hud_label.text = "[1] 1:1 Grid+Snap:%s  [2] Pure NEAREST:%s  [3] 1px Hull Edge:%s  [4] Bad 8FPS:%s  [Space] Roll" % [
 		"ON" if sw1_grid_snap else "OFF",
 		"ON" if sw2_pure_nearest else "BLUR",
 		"ON" if sw3_hull_outline else "OFF",
@@ -268,7 +227,6 @@ func _process(delta: float) -> void:
 	var cxf := Transform3D(cam_basis, final_cam_pos)
 	cam_color.global_transform = cxf
 	cam_nd.global_transform = cxf
-	cam_fx.global_transform = cxf
 	mat_post.set_shader_parameter("subpixel_shift_uv", sub_uv)
 	mat_post.set_shader_parameter("time_sec", t)
 
@@ -291,9 +249,11 @@ func _process(delta: float) -> void:
 	var ship_rot := Basis.from_euler(Vector3(pitch, yaw, roll))
 	ship_color.position = ship_pos; ship_color.basis = ship_rot
 	ship_nd.position = ship_pos; ship_nd.basis = ship_rot
-	fx_root.position = ship_pos; fx_root.basis = ship_rot
 
-	var pulse: float = 0.90 + 0.16 * sin(t * 42.0)
-	for i in range(flame_meshes.size()):
-		flame_meshes[i].scale = Vector3(1.0, pulse, 1.0)
-		flame_mats[i].set_shader_parameter("time_sec", t)
+	var aft_w := ship_rot * Vector3(0.0, 0.0, 1.0)
+	var p0 := _project_nozzle(cam_color, ship_pos + ship_rot * Vector3(-0.66, 0.0, 2.86), aft_w)
+	var p1 := _project_nozzle(cam_color, ship_pos + ship_rot * Vector3( 0.66, 0.0, 2.86), aft_w)
+	mat_post.set_shader_parameter("nozzle0", p0["vec4"])
+	mat_post.set_shader_parameter("nozzle1", p1["vec4"])
+	mat_post.set_shader_parameter("thrust_dir", p0["dir"])
+	mat_post.set_shader_parameter("thrust_depth_slope", p0["slope"])

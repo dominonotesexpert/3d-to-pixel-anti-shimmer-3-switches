@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Razor-Sharp 3D-to-Pixel Lab · 3 Switches at Full 60 FPS</title>
+<title>Razor-Sharp 3D-to-Pixel Lab · 3 Switches + PixelFX Dual-Buffer Fire</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -43,8 +43,8 @@
 </head>
 <body>
   <div class="header">
-    <h1>RAZOR-SHARP 3D-TO-PIXEL LAB · 3 SWITCHES AT 60 FPS (ZERO BLUR)</h1>
-    <div class="sub">Real-Time WebGL2 Triple-FBO (640×360 Exact 3× Grid) · Pure NEAREST + Un-Outlined Bayer Plasma</div>
+    <h1>RAZOR-SHARP 3D-TO-PIXEL LAB · 3 SWITCHES + PIXELFX DUAL-BUFFER FIRE</h1>
+    <div class="sub">Real-Time WebGL2 (640×360 Exact Grid) · Pure NEAREST + Shock Diamonds, Puffs, Smoke & Additive Glow</div>
   </div>
   <div class="stage-wrap">
     <canvas id="gl" width="1280" height="720"></canvas>
@@ -58,7 +58,7 @@
     <button id="bRoll" class="act" style="margin-left:auto;">Barrel Roll (Space)</button>
   </div>
   <div class="note">
-    Toggle <b>Switch 2 OFF</b> to see how linear mipmaps immediately turn the cyan canopy, hazard chevrons, and red wing stripes into muddy blobs. Turn <b>Switches 1–3 ON</b> for 100% razor-sharp pixel art at full 60 FPS continuous barrel roll with un-outlined supersonic Bayer plasma jets!
+    Toggle <b>Switch 2 OFF</b> to see how linear mipmaps turn the cyan canopy, hazard chevrons, and red stripes into blurry patches. Turn <b>Switches 1–3 ON</b> for 100% razor-sharp 60 FPS pixel art with dual-buffer PixelFX thruster flames (FBM-torn crimson-rimmed plume, 3 breathing Mach shock diamonds, cooling flame puffs, warm-lit smoke, sparks & soft additive glow).
   </div>
 
 <script>
@@ -119,12 +119,6 @@ function matLookAt(eye, tgt, up) {
   ]);
   return { mat: o, x, y, z };
 }
-function matMul(a, b) {
-  const o = new Float32Array(16);
-  for (let c=0;c<4;c++) for (let r=0;r<4;r++)
-    o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
-  return o;
-}
 function matEulerPos(pitch, yaw, roll, pos) {
   const cp=Math.cos(pitch), sp=Math.sin(pitch);
   const cy=Math.cos(yaw),   sy_=Math.sin(yaw);
@@ -134,31 +128,13 @@ function matEulerPos(pitch, yaw, roll, pos) {
   const r20 = sy_*cp, r21 = -sp, r22 = cy*cp;
   return new Float32Array([r00,r01,r02,0, r10,r11,r12,0, r20,r21,r22,0, pos[0],pos[1],pos[2],1]);
 }
-
-// Build procedural tapered supersonic plasma cone geometry (base at z=zStart -> tip at z=zStart+len)
-function buildPlasmaCone(baseR, tipR, len, zStart, xOff) {
-  const segs = 12, pos = [], heat = [], idx = [];
-  for (let i = 0; i <= segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    pos.push(xOff + ca * baseR, sa * baseR, zStart);       heat.push(1.0);
-    pos.push(xOff + ca * tipR,  sa * tipR,  zStart + len); heat.push(0.0);
-  }
-  for (let i = 0; i < segs; i++) {
-    const k = i * 2;
-    idx.push(k, k+1, k+2, k+2, k+1, k+3);
-  }
-  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-  const bp = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bp);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  const bh = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bh);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(heat), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
-  const bi = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bi);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
-  gl.bindVertexArray(null);
-  return { vao, icnt: idx.length };
+function mulMatVec4(m, v) {
+  return [
+    m[0]*v[0] + m[4]*v[1] + m[8]*v[2]  + m[12]*v[3],
+    m[1]*v[0] + m[5]*v[1] + m[9]*v[2]  + m[13]*v[3],
+    m[2]*v[0] + m[6]*v[1] + m[10]*v[2] + m[14]*v[3],
+    m[3]*v[0] + m[7]*v[1] + m[11]*v[2] + m[15]*v[3],
+  ];
 }
 
 const VS_3D = `#version 300 es
@@ -168,12 +144,15 @@ layout(location=2) in vec2 aUv0;
 layout(location=3) in vec2 aUv1;
 uniform mat4 uModel, uView, uProj;
 out vec3 vLocalNrm, vViewNrm;
+out float vLinDepth;
 out vec2 vUv0, vUv1;
 void main() {
   vLocalNrm = normalize(aNrm);
   vViewNrm = normalize(mat3(uView * uModel) * aNrm);
+  vec4 vp = uView * uModel * vec4(aPos, 1.0);
+  vLinDepth = clamp((-vp.z - 6.0) / 22.0, 0.0, 1.0);
   vUv0 = aUv0; vUv1 = aUv1;
-  gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+  gl_Position = uProj * vp;
 }`;
 
 const FS_COLOR = `#version 300 es
@@ -217,45 +196,18 @@ void main() {
   outColor = vec4(clamp(lit + col * cyan * 0.35, 0.0, 1.0), 1.0);
 }`;
 
-const FS_MASK = `#version 300 es
+const FS_ND = `#version 300 es
 precision highp float;
+in vec3 vViewNrm;
+in float vLinDepth;
 in vec2 vUv0;
-out vec4 outM;
+out vec4 outND;
 uniform sampler2D uSideS;
 uniform int uIsFin;
 void main() {
   if (uIsFin == 1 && texture(uSideS, vUv0).a < 0.5) discard;
-  outM = vec4(1.0, 1.0, 1.0, 1.0);
-}`;
-
-const VS_FX = `#version 300 es
-layout(location=0) in vec3 aPos;
-layout(location=1) in float aHeat;
-uniform mat4 uModel, uView, uProj;
-out float vHeat;
-void main() {
-  vHeat = aHeat;
-  gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
-}`;
-
-const FS_FX = `#version 300 es
-precision highp float;
-in float vHeat;
-out vec4 outFx;
-uniform float uTime, uInt;
-float bayer4(vec2 p) {
-  int x = int(mod(floor(p.x), 4.0)), y = int(mod(floor(p.y), 4.0));
-  int m[16] = int[](0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5);
-  return (float(m[y*4+x]) + 0.5) / 16.0;
-}
-void main() {
-  float wave = 0.5 + 0.5 * sin(vHeat * 18.0 + uTime * 42.0);
-  float energy = clamp(vHeat * 1.12 + wave * 0.14 - 0.06, 0.0, 1.0);
-  if (energy < bayer4(gl_FragCoord.xy) * 0.72) discard;
-  vec3 c = vec3(0.98, 0.28, 0.08);
-  if (energy > 0.36) c = vec3(1.0, 0.66, 0.16);
-  if (energy > 0.68) c = vec3(1.0, 0.98, 0.84);
-  outFx = vec4(c * uInt, 1.0);
+  vec3 n = normalize(vViewNrm);
+  outND = vec4(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, vLinDepth, 1.0);
 }`;
 
 const VS_QUAD = `#version 300 es
@@ -267,15 +219,37 @@ const FS_POST = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uColor, uMask, uFx;
-uniform vec2 uNativeRes, uSubUv;
-uniform float uTime;
+uniform sampler2D uColor, uND;
+uniform vec2 uNativeRes, uSubUv, uThrustDir;
+uniform vec4 uNoz0, uNoz1;
+uniform float uTime, uDepthSlope;
 uniform int uOutlines, uCoarse;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f*f*(3.0 - 2.0*f);
+  return mix(mix(hash21(i), hash21(i+vec2(1,0)), u.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), u.x), u.y);
 }
+float fbm2(vec2 p) { return (vnoise(p)*0.65 + vnoise(p*2.13 + vec2(17.3,9.1))*0.35) * 2.0 - 1.0; }
+
+vec3 fireRamp(int i) {
+  if (i <= 0) return vec3(0.165, 0.055, 0.071);
+  if (i == 1) return vec3(0.361, 0.094, 0.094);
+  if (i == 2) return vec3(0.627, 0.157, 0.094);
+  if (i == 3) return vec3(0.878, 0.314, 0.102);
+  if (i == 4) return vec3(1.000, 0.541, 0.165);
+  if (i == 5) return vec3(1.000, 0.761, 0.239);
+  if (i == 6) return vec3(1.000, 0.953, 0.651);
+  return vec3(1.000, 1.000, 1.000);
+}
+vec3 smokeRamp(float a) {
+  if (a < 0.28) return vec3(0.494, 0.471, 0.529);
+  if (a < 0.58) return vec3(0.353, 0.329, 0.388);
+  if (a < 0.82) return vec3(0.239, 0.220, 0.275);
+  return vec3(0.149, 0.133, 0.180);
+}
+
 vec3 backdrop(vec2 px, vec2 res, float t) {
   vec2 uv = (px + 0.5) / res;
   float gy = floor((1.0 - uv.y) * 28.0) / 28.0;
@@ -299,6 +273,87 @@ vec3 backdrop(vec2 px, vec2 res, float t) {
   return bg;
 }
 
+void evalThruster(vec2 px, vec4 noz, vec2 dir, float seedOff, float t, float isHull, float hullD, inout vec3 colBuf, inout vec3 lightBuf) {
+  vec2 perp = vec2(-dir.y, dir.x), rel = px - noz.xy;
+  float u = dot(rel, dir), vp = dot(rel, perp);
+  float fr = floor(t * 30.0);
+  float L = 52.0 * noz.w * (0.88 + 0.10*sin(t*23.0 + seedOff) + 0.08*(hash11(fr*1.37 + seedOff) - 0.5));
+  if (u < -16.0 || u > L + 115.0 || abs(vp) > 52.0) return;
+
+  float fxD = noz.z + u * uDepthSlope;
+  bool behind = (isHull > 0.5) && (hullD < fxD - 0.008);
+
+  float dNoz = length(rel - dir * 3.0);
+  if (dNoz < 26.0) lightBuf += fireRamp(6) * pow(1.0 - dNoz/26.0, 2.0) * 0.42;
+  float dMid = length(rel - dir * (L * 0.48));
+  if (dMid < 52.0) lightBuf += fireRamp(4) * pow(1.0 - dMid/52.0, 2.0) * 0.24;
+  if (behind) return;
+
+  for (int i=0; i<12; i++) {
+    float fi = float(i), life = 0.65 + hash11(fi*7.1 + seedOff)*0.45;
+    float age = mod(t - hash11(fi*13.7 + seedOff)*life, life), k = age / life;
+    float pu = L*(0.58 + hash11(fi*3.3 + seedOff)*0.30) + (95.0 + hash11(fi*5.9 + seedOff)*45.0)*age*(1.0 - 0.28*k);
+    float sway = (hash11(fi*19.1 + seedOff) - 0.5)*10.0*k + sin(age*6.0 + fi)*2.2*k;
+    float rad = mix(3.2, 10.5, pow(k, 0.72));
+    if (length(vec2(u - pu, vp - sway)) < rad) {
+      float a = min(1.0, age*14.0) * pow(1.0 - k, 1.35) * 0.46;
+      float warm = exp(-age * 4.8);
+      vec3 sc = mix(smokeRamp(k), fireRamp(4), warm * 0.68);
+      if (length(vec2(u - pu + rad*0.22, vp - sway + rad*0.22)) < rad*0.55) sc = mix(sc, fireRamp(5), warm*0.42 + 0.08);
+      colBuf = mix(colBuf, sc, a);
+    }
+  }
+  for (int i=0; i<10; i++) {
+    float fi = float(i), life = 0.22 + hash11(fi*9.3 + seedOff + 40.0)*0.16;
+    float age = mod(t - hash11(fi*17.3 + seedOff + 40.0)*life, life), k = age / life;
+    float pu = L*(0.62 + hash11(fi*4.7 + seedOff)*0.32) + (82.0 + hash11(fi*11.1 + seedOff)*52.0)*age;
+    float pvp = (hash11(fi*23.1 + seedOff) - 0.5)*(4.5 + 8.0*k);
+    float rad = (3.4 + hash11(fi*29.7 + seedOff)*2.4)*(1.0 - k*0.65);
+    float dist = length(vec2(u - pu, vp - pvp));
+    if (dist < rad) {
+      int cidx = int(clamp(floor(5.6 - pow(k, 0.72)*3.8), 2.0, 6.0));
+      vec3 pc = fireRamp(max(1, cidx - 2));
+      float cd = length(vec2(u - pu + rad*0.20, vp - pvp));
+      if (cd < rad*0.72) pc = fireRamp(cidx);
+      if (cidx >= 4 && cd < rad*0.36) pc = fireRamp(min(7, cidx + 1));
+      colBuf = pc;
+      if (dist < rad*1.4) lightBuf += fireRamp(cidx) * (1.0 - k) * 0.14;
+    }
+  }
+  if (u >= -2.0 && u <= L * 1.15) {
+    float q = max(0.0, u / max(1.0, L));
+    float w = max(0.9, (6.2 + 3.6*sin(min(q,1.0)*3.14159)) * (1.0 - 0.80*pow(min(q,1.0), 1.65)));
+    float n = fbm2(vec2(vp*0.24 + seedOff*3.1, u*0.14 - t*24.0));
+    float eq = abs(vp)/w + n*(0.22 + 0.36*min(q, 1.0));
+    if (eq <= 1.12) {
+      float heat = (1.0 - q)*1.18 - eq*0.88 + n*0.24;
+      vec3 fc = (eq > 0.90) ? ((heat > 0.18) ? fireRamp(3) : fireRamp(2)) :
+        fireRamp((heat>0.80)?7:(heat>0.60)?6:(heat>0.42)?5:(heat>0.24)?4:(heat>0.06)?3:2);
+      if (u < 5.5 && abs(vp) < w*0.68) fc = fireRamp(7);
+      for (int di=0; di<3; di++) {
+        float fd = float(di), du = (7.5 + fd*10.5 + sin(t*20.0 + fd*1.9 + seedOff)*1.2)*noz.w;
+        if (du > L*0.78) break;
+        float md = abs(u - du)/max(1.0,(4.2 - fd*0.7)*noz.w) + abs(vp)/max(1.0,(3.0 - fd*0.55)*noz.w);
+        if (md < 1.0) fc = (md < 0.56) ? fireRamp(7) : fireRamp(6);
+      }
+      colBuf = fc;
+    }
+  }
+  for (int i=0; i<10; i++) {
+    float fi = float(i), life = 0.22 + hash11(fi*6.7 + seedOff + 90.0)*0.24;
+    float age = mod(t - hash11(fi*14.3 + seedOff + 90.0)*life, life), k = 1.0 - age / life;
+    float su = 4.0 + hash11(fi*2.9 + seedOff + 90.0)*(L*0.55) + (155.0 + hash11(fi*8.1 + seedOff + 90.0)*120.0)*age;
+    float svp = (hash11(fi*19.9 + seedOff + 90.0) - 0.5)*5.0 + (hash11(fi*15.7 + seedOff + 90.0) - 0.5)*68.0*age;
+    float slen = mix(2.5, 6.5, k);
+    if (u >= su - slen && u <= su + 0.6 && abs(vp - svp) < 0.85) {
+      bool hd = (u > su - slen*0.45);
+      int si = (k>0.6)?(hd?7:6):((k>0.3)?(hd?6:4):3);
+      colBuf = fireRamp(si);
+      lightBuf += fireRamp(si) * 0.35 * k;
+    }
+  }
+}
+
 void main() {
   vec2 res = (uCoarse == 1) ? vec2(320.0, 180.0) : uNativeRes;
   vec2 shifted = vUv + uSubUv;
@@ -306,22 +361,26 @@ void main() {
   vec2 pxUv = (pxCoord + 0.5) / res;
   vec2 texel = 1.0 / uNativeRes;
 
-  vec3 rgb = backdrop(pxCoord, res, uTime);
-  float isHull = step(0.5, texture(uMask, pxUv).a);
+  vec3 colBuf = backdrop(pxCoord, res, uTime);
+  vec4 ndC = texture(uND, pxUv);
+  float isHull = step(0.5, ndC.a);
   if (isHull > 0.5) {
-    rgb = texture(uColor, pxUv).rgb;
+    colBuf = texture(uColor, pxUv).rgb;
   } else if (uOutlines == 1) {
     float adj = max(
-      max(step(0.5, texture(uMask, pxUv + vec2(-texel.x,0.0)).a), step(0.5, texture(uMask, pxUv + vec2(texel.x,0.0)).a)),
-      max(step(0.5, texture(uMask, pxUv + vec2(0.0,-texel.y)).a), step(0.5, texture(uMask, pxUv + vec2(0.0,texel.y)).a))
+      max(step(0.5, texture(uND, pxUv + vec2(-texel.x,0.0)).a), step(0.5, texture(uND, pxUv + vec2(texel.x,0.0)).a)),
+      max(step(0.5, texture(uND, pxUv + vec2(0.0,-texel.y)).a), step(0.5, texture(uND, pxUv + vec2(0.0,texel.y)).a))
     );
-    if (adj > 0.5) rgb = vec3(0.04, 0.05, 0.12);
+    if (adj > 0.5) colBuf = vec3(0.04, 0.05, 0.12);
   }
-  vec4 fx = texture(uFx, pxUv);
-  if (max(fx.r, max(fx.g, fx.b)) > 0.04) {
-    rgb = min(vec3(1.0), rgb * 0.25 + fx.rgb * 1.15);
-  }
-  outColor = vec4(rgb, 1.0);
+  // Top-down canonical 640x360 pixel coordinates (y=0 top matching projection!)
+  vec2 fxPx = (uCoarse == 1)
+    ? ((floor(vec2(shifted.x, 1.0 - shifted.y) * res) + 0.5) * (uNativeRes / res))
+    : (floor(vec2(shifted.x, 1.0 - shifted.y) * uNativeRes) + 0.5);
+  vec3 lightBuf = vec3(0.0);
+  evalThruster(fxPx, uNoz0, uThrustDir, 11.3, uTime, isHull, ndC.b, colBuf, lightBuf);
+  evalThruster(fxPx, uNoz1, uThrustDir, 47.9, uTime, isHull, ndC.b, colBuf, lightBuf);
+  outColor = vec4(min(vec3(1.0), colBuf + lightBuf), 1.0);
 }`;
 
 function compile(type, src) {
@@ -339,8 +398,7 @@ function link(vs, fs) {
 }
 
 const progColor = link(VS_3D, FS_COLOR);
-const progMask = link(VS_3D, FS_MASK);
-const progFx = link(VS_FX, FS_FX);
+const progND = link(VS_3D, FS_ND);
 const progPost = link(VS_QUAD, FS_POST);
 
 function makeFBO() {
@@ -358,7 +416,7 @@ function makeFBO() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return { fb, tex };
 }
-const fboColor = makeFBO(), fboMask = makeFBO(), fboFx = makeFBO();
+const fboColor = makeFBO(), fboND = makeFBO();
 
 function buildVAO(m) {
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
@@ -375,12 +433,6 @@ function buildVAO(m) {
 }
 const gpuHull = buildVAO(MESHES.StarfighterHull);
 const gpuFins = buildVAO(MESHES.TailFinsMesh);
-const flames = [
-  [buildPlasmaCone(0.23, 0.015, 1.75, 2.86, -0.66), 0.92],
-  [buildPlasmaCone(0.14, 0.010, 1.05, 2.84, -0.66), 1.15],
-  [buildPlasmaCone(0.23, 0.015, 1.75, 2.86,  0.66), 0.92],
-  [buildPlasmaCone(0.14, 0.010, 1.05, 2.84,  0.66), 1.15],
-];
 
 const quadVao = gl.createVertexArray(); gl.bindVertexArray(quadVao);
 const qv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qv);
@@ -420,6 +472,20 @@ Promise.all([
   const camDir = norm3([0.58, 0.56, 0.59]);
   let last = performance.now(), t = 0;
 
+  function projectNozzle(mHull, view, localP, localAft) {
+    const wp = mulMatVec4(mHull, [localP[0], localP[1], localP[2], 1.0]);
+    const wp2 = mulMatVec4(mHull, [localP[0]+localAft[0], localP[1]+localAft[1], localP[2]+localAft[2], 1.0]);
+    const vp1 = mulMatVec4(view, wp), vp2 = mulMatVec4(view, wp2);
+    const cp1 = mulMatVec4(proj, vp1), cp2 = mulMatVec4(proj, vp2);
+    const x1 = (cp1[0]*0.5 + 0.5)*NW, y1 = (0.5 - cp1[1]*0.5)*NH;
+    const x2 = (cp2[0]*0.5 + 0.5)*NW, y2 = (0.5 - cp2[1]*0.5)*NH;
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const d1 = Math.max(0, Math.min(1, (-vp1[2] - 6.0)/22.0));
+    const d2 = Math.max(0, Math.min(1, (-vp2[2] - 6.0)/22.0));
+    const lenScale = Math.max(0.55, Math.min(1.15, len / (NH / (halfH * 2.0))));
+    return { vec4: [x1, y1, d1, lenScale], dir: [dx/len, dy/len], slope: (d2 - d1)/len };
+  }
+
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000.0);
     last = now; t += dt;
@@ -454,6 +520,9 @@ Promise.all([
     const spos = [Math.sin(t*1.3)*0.24, Math.cos(t*1.8)*0.14, 0];
     const mHull = matEulerPos(pitch, yaw, roll, spos);
 
+    const p0 = projectNozzle(mHull, view, [-0.66, 0.0, 2.86], [0, 0, 1]);
+    const p1 = projectNozzle(mHull, view, [ 0.66, 0.0, 2.86], [0, 0, 1]);
+
     // Pass 1: Color FBO
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboColor.fb);
     gl.viewport(0, 0, NW, NH);
@@ -472,56 +541,39 @@ Promise.all([
     gl.uniform1i(gl.getUniformLocation(progColor, 'uIsFin'), 1);
     gl.bindVertexArray(gpuFins.vao); gl.drawElements(gl.TRIANGLES, gpuFins.icnt, gpuFins.itype, 0);
 
-    // Pass 2: Hull Silhouette Mask FBO
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboMask.fb);
+    // Pass 2: Hull Normal/Depth Mask FBO
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboND.fb);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(progMask);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progMask, 'uModel'), false, mHull);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progMask, 'uView'), false, view);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progMask, 'uProj'), false, proj);
+    gl.useProgram(progND);
+    gl.uniformMatrix4fv(gl.getUniformLocation(progND, 'uModel'), false, mHull);
+    gl.uniformMatrix4fv(gl.getUniformLocation(progND, 'uView'), false, view);
+    gl.uniformMatrix4fv(gl.getUniformLocation(progND, 'uProj'), false, proj);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tSideS);
-    gl.uniform1i(gl.getUniformLocation(progMask, 'uSideS'), 0);
-    gl.uniform1i(gl.getUniformLocation(progMask, 'uIsFin'), 0);
+    gl.uniform1i(gl.getUniformLocation(progND, 'uSideS'), 0);
+    gl.uniform1i(gl.getUniformLocation(progND, 'uIsFin'), 0);
     gl.bindVertexArray(gpuHull.vao); gl.drawElements(gl.TRIANGLES, gpuHull.icnt, gpuHull.itype, 0);
-    gl.uniform1i(gl.getUniformLocation(progMask, 'uIsFin'), 1);
+    gl.uniform1i(gl.getUniformLocation(progND, 'uIsFin'), 1);
     gl.bindVertexArray(gpuFins.vao); gl.drawElements(gl.TRIANGLES, gpuFins.icnt, gpuFins.itype, 0);
 
-    // Pass 3: Un-Outlined Supersonic Bayer Plasma Exhaust FBO (occluded properly by hull depth!)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFx.fb);
-    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.colorMask(false, false, false, false);
-    gl.useProgram(progMask);
-    gl.uniform1i(gl.getUniformLocation(progMask, 'uIsFin'), 0);
-    gl.bindVertexArray(gpuHull.vao); gl.drawElements(gl.TRIANGLES, gpuHull.icnt, gpuHull.itype, 0);
-    gl.colorMask(true, true, true, true);
-    gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.useProgram(progFx);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progFx, 'uModel'), false, mHull);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progFx, 'uView'), false, view);
-    gl.uniformMatrix4fv(gl.getUniformLocation(progFx, 'uProj'), false, proj);
-    gl.uniform1f(gl.getUniformLocation(progFx, 'uTime'), t);
-    for (const [fm, inten] of flames) {
-      gl.uniform1f(gl.getUniformLocation(progFx, 'uInt'), inten);
-      gl.bindVertexArray(fm.vao); gl.drawElements(gl.TRIANGLES, fm.icnt, gl.UNSIGNED_SHORT, 0);
-    }
-    gl.depthMask(true); gl.disable(gl.BLEND);
-
-    // Pass 4: Exact 640x360 Composite
+    // Pass 3: Exact 640x360 Composite + PixelFX Dual-Buffer Thrusters
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.useProgram(progPost);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboColor.tex); gl.uniform1i(gl.getUniformLocation(progPost, 'uColor'), 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fboMask.tex);  gl.uniform1i(gl.getUniformLocation(progPost, 'uMask'), 1);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fboFx.tex);    gl.uniform1i(gl.getUniformLocation(progPost, 'uFx'), 2);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fboND.tex);    gl.uniform1i(gl.getUniformLocation(progPost, 'uND'), 1);
     gl.uniform2f(gl.getUniformLocation(progPost, 'uNativeRes'), NW, NH);
     gl.uniform2f(gl.getUniformLocation(progPost, 'uSubUv'), subUv[0], subUv[1]);
+    gl.uniform4fv(gl.getUniformLocation(progPost, 'uNoz0'), p0.vec4);
+    gl.uniform4fv(gl.getUniformLocation(progPost, 'uNoz1'), p1.vec4);
+    gl.uniform2fv(gl.getUniformLocation(progPost, 'uThrustDir'), p0.dir);
+    gl.uniform1f(gl.getUniformLocation(progPost, 'uDepthSlope'), p0.slope);
     gl.uniform1f(gl.getUniformLocation(progPost, 'uTime'), t);
     gl.uniform1i(gl.getUniformLocation(progPost, 'uOutlines'), state.sw3 ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(progPost, 'uCoarse'), state.sw1 ? 0 : 1);
     gl.bindVertexArray(quadVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    hud.textContent = `640×360 RAZOR-SHARP 3D PIXEL · SW1 GRID+SNAP:${state.sw1?'ON':'OFF'} · SW2 PURE NEAREST:${state.sw2?'ON':'BLUR'} · SW3 HULL EDGE:${state.sw3?'ON':'OFF'} · ${state.choppy8fps?'BAD 8FPS':'60 FPS'}`;
+    hud.textContent = `640×360 RAZOR-SHARP 3D PIXEL · SW1 GRID+SNAP:${state.sw1?'ON':'OFF'} · SW2 PURE NEAREST:${state.sw2?'ON':'BLUR'} · SW3 EDGE:${state.sw3?'ON':'OFF'} · ${state.choppy8fps?'BAD 8FPS':'60 FPS'}`;
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
