@@ -1,15 +1,14 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// Razor-Sharp 60 FPS 3D-to-Pixel Composite + Knowledge-Base PixelFX Dual-Buffer Thruster Fire!
-// Thruster VFX adapted directly from local knowledge base `patch-gg/pixelfx` (`scifi/jetpack.js` & `projectiles/rocket.js`,
-// Hugo Duprez / Sprite Fusion MIT recipe):
-//   1. Two-buffer philosophy: HARD stepped pixel COLOR buffer + SOFT radial additive LIGHT glow buffer
-//   2. Ragged FBM noise-torn supersonic plume with dark crimson rim (ZERO rigid cones, ZERO checkerboard Bayer!)
-//   3. 3 breathing white-hot Mach shock diamonds pulsing down each core
-//   4. Torn-off 2-tone cooling flame puffs (firePuff) + warm-lit translucent exhaust smoke puffs (smokePuff)
-//   5. Velocity-streaking pixel sparks + drifting cooling embers
-//   6. Proper 3D depth occlusion against the starfighter hull + warm engine-back rim light!
+// Razor-Sharp 60 FPS 3D-to-Pixel Composite + Supersonic Fighter Jet Blue Afterburner & Plasma Particle System!
+// Built on local knowledge base `patch-gg/pixelfx` (`PAL.electric` + `scifi/jetpack.js` Mach shock diamonds
+// + `projectiles/plasma-shot.js` surrounding ionized droplets, streaks & dual-buffer color + light glow):
+//   1. Two-buffer philosophy: HARD stepped pixel COLOR buffer + SOFT radial electric-blue additive LIGHT buffer
+//   2. Sleek pressurized supersonic blue-cyan afterburner plume with cobalt-blue rim & 4 breathing Mach shock diamonds
+//   3. ZERO dirty gray rocket smoke — replaced with translucent ionized blue vapor & surrounding blue plasma particles
+//   4. 14 surrounding 2-tone cyan/azure plasma droplets streaming around & aft of the jet + 16 velocity-stretched ion sparks
+//   5. Proper 3D depth occlusion against the starfighter hull + cool electric-blue afterburner rim glow on engine bells!
 
 uniform sampler2D color_tex : filter_nearest;
 uniform sampler2D norm_depth_tex : filter_nearest;
@@ -21,12 +20,9 @@ uniform bool coarse_before_mode = false;
 uniform vec2 subpixel_shift_uv = vec2(0.0, 0.0);
 uniform vec3 outer_outline_col : source_color = vec3(0.04, 0.05, 0.12);
 
-// Twin 3D nozzle projections in native 640x360 pixels: xy = nozzle center px, z = linear_depth, w = length scale
 uniform vec4 nozzle0 = vec4(210.0, 235.0, 0.45, 1.0);
 uniform vec4 nozzle1 = vec4(245.0, 250.0, 0.45, 1.0);
-// Projected 2D screen-space thrust direction (normalized, pointing aft away from nozzles)
 uniform vec2 thrust_dir = vec2(-0.86, 0.50);
-// Depth change per pixel along thrust_dir (so plume occludes accurately as fighter rolls!)
 uniform float thrust_depth_slope = 0.0005;
 
 float hash21(vec2 p) {
@@ -57,23 +53,16 @@ float fbm2(vec2 p) {
     return (vnoise(p) * 0.65 + vnoise(p * 2.13 + vec2(17.3, 9.1)) * 0.35) * 2.0 - 1.0;
 }
 
-// Hugo Duprez / pixelfx 8-step blackbody fire palette (dark crimson -> bright orange -> gold -> white-hot)
-vec3 fire_ramp(int idx) {
-    if (idx <= 0) return vec3(0.165, 0.055, 0.071); // #2a0e12
-    if (idx == 1) return vec3(0.361, 0.094, 0.094); // #5c1818
-    if (idx == 2) return vec3(0.627, 0.157, 0.094); // #a02818 (dark crimson rim)
-    if (idx == 3) return vec3(0.878, 0.314, 0.102); // #e0501a (deep fiery orange)
-    if (idx == 4) return vec3(1.000, 0.541, 0.165); // #ff8a2a (vivid orange)
-    if (idx == 5) return vec3(1.000, 0.761, 0.239); // #ffc23d (bright gold)
-    if (idx == 6) return vec3(1.000, 0.953, 0.651); // #fff3a6 (pale yellow-white)
-    return vec3(1.000, 1.000, 1.000);               // #ffffff (white-hot core)
-}
-
-vec3 smoke_ramp(float age) {
-    if (age < 0.28) return vec3(0.494, 0.471, 0.529); // #7e7887
-    if (age < 0.58) return vec3(0.353, 0.329, 0.388); // #5a5463
-    if (age < 0.82) return vec3(0.239, 0.220, 0.275); // #3d3846
-    return vec3(0.149, 0.133, 0.180);                 // #26222e
+// Supersonic fighter jet electric-blue / cyan-violet afterburner ramp (pixelfx PAL.electric + Mach violet!)
+vec3 jet_ramp(int idx) {
+    if (idx <= 0) return vec3(0.055, 0.075, 0.240); // deep midnight indigo
+    if (idx == 1) return vec3(0.110, 0.195, 0.560); // dark cobalt ionization edge
+    if (idx == 2) return vec3(0.170, 0.345, 0.860); // electric royal-blue crisp rim
+    if (idx == 3) return vec3(0.245, 0.580, 1.000); // vivid azure afterburner sheath
+    if (idx == 4) return vec3(0.380, 0.800, 1.000); // bright sky-cyan plasma
+    if (idx == 5) return vec3(0.660, 0.935, 1.000); // luminous ice-cyan
+    if (idx == 6) return vec3(0.880, 0.985, 1.000); // searing cyan-white shock core
+    return vec3(1.000, 1.000, 1.000);               // #ffffff pure white-hot Mach diamond
 }
 
 vec3 render_arcade_backdrop(vec2 px_coord, vec2 res, float t) {
@@ -112,171 +101,162 @@ vec3 render_arcade_backdrop(vec2 px_coord, vec2 res, float t) {
     return bg;
 }
 
-// Evaluate one complete pixelfx thruster jet (smoke wake + ragged FBM plume + shock diamonds + torn fire puffs + streaking sparks + additive light!)
-void eval_thruster(
+// Supersonic Blue Fighter-Jet Afterburner + Surrounding Blue Plasma Particle System!
+void eval_fighter_afterburner(
     vec2 px, vec4 noz, vec2 dir, float seed_off, float t,
     float is_hull, float hull_depth,
     inout vec3 color_buf, inout vec3 light_buf
 ) {
     vec2 perp = vec2(-dir.y, dir.x);
     vec2 rel = px - noz.xy;
-    float u = dot(rel, dir);     // distance aft from nozzle bell (in 640x360 pixels!)
-    float vp = dot(rel, perp);   // signed lateral offset from centerline
+    float u = dot(rel, dir);     // distance aft from turbine bell (640x360 pixels)
+    float vp = dot(rel, perp);   // signed lateral offset from jet centerline
 
-    // Dynamic jet length with 30fps crisp arcade flicker (exact jetpack.js / rocket.js breathing!)
+    // Tight high-frequency supersonic afterburner pulse (30fps arcade crispness)
     float fr = floor(t * 30.0);
-    float flick = 0.88 + 0.10 * sin(t * 23.0 + seed_off) + 0.08 * (hash11(fr * 1.37 + seed_off) - 0.5);
-    float L = 52.0 * noz.w * flick;
+    float flick = 0.93 + 0.06 * sin(t * 28.0 + seed_off) + 0.05 * (hash11(fr * 1.37 + seed_off) - 0.5);
+    float L = 78.0 * noz.w * flick;
 
-    // Early bounding box reject for ultra-fast GPU performance
-    if (u < -16.0 || u > L + 115.0 || abs(vp) > 52.0) {
+    if (u < -16.0 || u > L + 125.0 || abs(vp) > 56.0) {
         return;
     }
 
     float fx_depth = noz.z + u * thrust_depth_slope;
     bool behind_hull = (is_hull > 0.5) && (hull_depth < fx_depth - 0.008);
 
-    // 1. SOFT ADDITIVE LIGHT BUFFER (p.glow — always glows warmly around nozzle & lights hull rear edge!)
-    float d_noz = length(rel - dir * 3.0);
-    if (d_noz < 26.0) {
-        float g = pow(1.0 - d_noz / 26.0, 2.0);
-        light_buf += fire_ramp(6) * g * 0.42;
+    // 1. SOFT VOLUMETRIC ELECTRIC-BLUE / CYAN-VIOLET ADDITIVE LIGHT BUFFER (bathes engine bell & surrounding wake!)
+    float d_noz = length(rel - dir * 5.0);
+    if (d_noz < 30.0) {
+        float g = pow(1.0 - d_noz / 30.0, 2.0);
+        light_buf += vec3(0.28, 0.74, 1.00) * g * 0.46;
     }
-    float d_mid = length(rel - dir * (L * 0.48));
-    if (d_mid < 52.0) {
-        float g = pow(1.0 - d_mid / 52.0, 2.0);
-        light_buf += fire_ramp(4) * g * 0.24;
+    float d_mid = length(rel - dir * (L * 0.42));
+    if (d_mid < 66.0) {
+        float g = pow(1.0 - d_mid / 66.0, 2.0);
+        light_buf += vec3(0.16, 0.36, 1.00) * g * 0.28;
     }
 
     if (behind_hull) {
         return;
     }
 
-    // 2. TRANSLUCENT WARM-LIT SMOKE PUFFS (rocket.js / jetpack.js wake cooling behind the flame tip!)
+    // 2. SURROUNDING OUTER IONIZED COBALT-VIOLET EMBER MOTES (crisp 1-2px plasma stardust, ZERO muddy smoke ovals!)
     for (int i = 0; i < 12; i++) {
         float fi = float(i);
-        float life = 0.65 + hash11(fi * 7.1 + seed_off) * 0.45;
-        float born = hash11(fi * 13.7 + seed_off) * life;
-        float age = mod(t - born, life);
-        float k = age / life; // 0 = newborn near flame tip, 1 = faded far aft
-        float u0 = L * (0.58 + hash11(fi * 3.3 + seed_off) * 0.30);
-        float speed = 95.0 + hash11(fi * 5.9 + seed_off) * 45.0;
-        float pu = u0 + speed * age * (1.0 - 0.28 * k);
-        float sway = (hash11(fi * 19.1 + seed_off) - 0.5) * 10.0 * k + sin(age * 6.0 + fi) * 2.2 * k;
-        float rad = mix(3.2, 10.5, pow(k, 0.72));
-        float dist = length(vec2(u - pu, vp - sway));
-        if (dist < rad) {
-            float alpha = min(1.0, age * 14.0) * pow(1.0 - k, 1.35) * 0.46;
-            // Young smoke glows warmly from the fire ahead of it!
-            float warm = exp(-age * 4.8);
-            vec3 sm_col = mix(smoke_ramp(k), fire_ramp(4), warm * 0.68);
-            // Crisp lit upper-left smoke highlight disc (fire/_lib.js smokePuff recipe!)
-            float hi_d = length(vec2(u - pu + rad * 0.22, vp - sway + rad * 0.22));
-            if (hi_d < rad * 0.55) {
-                sm_col = mix(sm_col, fire_ramp(5), warm * 0.42 + 0.08);
-            }
-            color_buf = mix(color_buf, sm_col, alpha);
-        }
-    }
-
-    // 3. TORN-OFF COOLING FLAME PUFFS (firePuff: 2-tone pixel blobs torn off the tip, cooling down the ramp!)
-    for (int i = 0; i < 10; i++) {
-        float fi = float(i);
-        float life = 0.22 + hash11(fi * 9.3 + seed_off + 40.0) * 0.16;
-        float born = hash11(fi * 17.3 + seed_off + 40.0) * life;
-        float age = mod(t - born, life);
+        float life = 0.42 + hash11(fi * 7.1 + seed_off) * 0.28;
+        float age = mod(t - hash11(fi * 13.7 + seed_off) * life, life);
         float k = age / life;
-        float u0 = L * (0.62 + hash11(fi * 4.7 + seed_off) * 0.32);
-        float pu = u0 + (82.0 + hash11(fi * 11.1 + seed_off) * 52.0) * age;
-        float p_vp = (hash11(fi * 23.1 + seed_off) - 0.5) * (4.5 + 8.0 * k);
-        float rad = (3.4 + hash11(fi * 29.7 + seed_off) * 2.4) * (1.0 - k * 0.65);
-        float dist = length(vec2(u - pu, vp - p_vp));
-        if (dist < rad) {
-            // Cooling step down Hugo's 8-step ramp: gold(5) -> orange(4) -> deep orange(3) -> crimson(2)
-            int cidx = int(clamp(floor(5.6 - pow(k, 0.72) * 3.8), 2.0, 6.0));
-            // Outer darker crimson/orange rim + bright offset inner core (exact firePuff look!)
-            int rim_idx = max(1, cidx - 2);
-            vec3 pcol = fire_ramp(rim_idx);
-            float core_d = length(vec2(u - pu + rad * 0.20, vp - p_vp));
-            if (core_d < rad * 0.72) {
-                pcol = fire_ramp(cidx);
-            }
-            if (cidx >= 4 && core_d < rad * 0.36) {
-                pcol = fire_ramp(min(7, cidx + 1));
-            }
-            color_buf = pcol;
-            if (dist < rad * 1.4) {
-                light_buf += fire_ramp(cidx) * (1.0 - k) * 0.14;
-            }
+        float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
+        float pu = L * (0.25 + hash11(fi * 3.3 + seed_off) * 0.45) + (120.0 + hash11(fi * 5.9 + seed_off) * 70.0) * age;
+        float pvp = side * (6.0 + hash11(fi * 19.1 + seed_off) * 7.5) * (0.7 + 1.1 * k) + sin(age * 11.0 + fi * 1.9) * 2.2;
+        float dist = length(vec2(u - pu, vp - pvp));
+        if (dist < mix(1.35, 0.65, k)) {
+            color_buf = (k < 0.45) ? jet_ramp(3) : ((k < 0.78) ? jet_ramp(2) : jet_ramp(1));
+        }
+        if (dist < 4.5) {
+            float mg = pow(1.0 - dist / 4.5, 2.0);
+            light_buf += vec3(0.20, 0.44, 1.00) * mg * (1.0 - k) * 0.24;
         }
     }
 
-    // 4. RAGGED NOISE-TORN SUPERSONIC PLUME + DARK CRIMSON RIM + 3 BREATHING MACH SHOCK DIAMONDS!
-    if (u >= -2.0 && u <= L * 1.15) {
-        float q = max(0.0, u / max(1.0, L));
-        // Plump flame envelope bulging out of nozzle bell then tapering organically (rocket.js + jetpack.js!)
-        float w = (6.2 + 3.6 * sin(min(q, 1.0) * 3.14159)) * (1.0 - 0.80 * pow(min(q, 1.0), 1.65));
-        w = max(0.9, w);
-        // Scrolling 2-octave FBM noise tears edges raggedly along the supersonic stream!
-        float n = fbm2(vec2(vp * 0.24 + seed_off * 3.1, u * 0.14 - t * 24.0));
-        float edge_q = abs(vp) / w + n * (0.22 + 0.36 * min(q, 1.0));
+    // 3. SUPERSONIC BLUE AFTERBURNER SHEATH + DE LAVAL SHOCK ENVELOPE + 4 DISTINCT MACH SHOCK DIAMONDS!
+    if (u >= -1.0 && u <= L * 1.10) {
+        float q = clamp(u / max(1.0, L), 0.0, 1.15);
+        // Authentic supersonic convergent-divergent nozzle shape: snug at turbine lip, swells & ripples at Mach nodes, tapers razor-sharp!
+        float swell = mix(4.6, 6.8, smoothstep(0.0, 0.14, q));
+        float shock_wave = 1.0 + 0.11 * sin(q * 24.0 - t * 22.0 + seed_off);
+        float w = swell * shock_wave * (1.0 - 0.88 * pow(min(q, 1.0), 1.38));
+        w = max(0.85, w);
 
-        if (edge_q <= 1.12) {
-            float heat = (1.0 - q) * 1.18 - edge_q * 0.88 + n * 0.24;
+        // Fast supersonic FBM shear along the ionized blue sheath
+        float n = fbm2(vec2(vp * 0.26 + seed_off * 3.1, u * 0.15 - t * 36.0));
+        float edge_q = abs(vp) / w + n * (0.12 + 0.34 * min(q, 1.0));
+
+        if (edge_q <= 1.08) {
+            // Keep outer sheath vivid royal-blue / azure so the 4 bright cyan-white Mach shock diamonds POP cleanly!
+            float heat = (1.0 - q * 0.92) * 0.86 - edge_q * 0.76 + n * 0.14;
             vec3 fcol;
-            if (edge_q > 0.90) {
-                // Dark crimson pixel rim so the flame reads as a crisp hand-pixeled shape, NOT a blurry smear!
-                fcol = (heat > 0.18) ? fire_ramp(3) : fire_ramp(2);
+            if (edge_q > 0.80) {
+                // Crisp electric cobalt / royal-blue outer plasma sheath rim
+                fcol = (heat > 0.14) ? jet_ramp(2) : jet_ramp(1);
             } else {
-                // Hard stepped 6-tier arcade fire ramp (ZERO gradients, ZERO Bayer checkerboard!)
-                int step_i = (heat > 0.80) ? 7 :
-                             (heat > 0.60) ? 6 :
-                             (heat > 0.42) ? 5 :
-                             (heat > 0.24) ? 4 :
-                             (heat > 0.06) ? 3 : 2;
-                fcol = fire_ramp(step_i);
+                // Stepped electric-blue sheath (caps at sky-cyan 5 so Mach diamonds 6-7 shine unmistakably!)
+                int step_i = (heat > 0.62) ? 5 :
+                             (heat > 0.40) ? 4 :
+                             (heat > 0.20) ? 3 : 2;
+                fcol = jet_ramp(step_i);
             }
 
-            // White-hot throat right at nozzle exit!
-            if (u < 5.5 && abs(vp) < w * 0.68) {
-                fcol = fire_ramp(7);
+            // Searing cyan-white ignition throat right inside the circular turbine bell
+            if (u >= 0.0 && u < 4.5 && abs(vp) < w * 0.58) {
+                fcol = (abs(vp) < w * 0.34) ? jet_ramp(7) : jet_ramp(6);
             }
 
-            // 3 Breathing Supersonic Mach Shock Diamonds strung down the core (exact jetpack.js / rocket.js!)
-            for (int d_i = 0; d_i < 3; d_i++) {
+            // 4 Distinct Breathing Supersonic Mach Shock Diamonds down the centerline (◆ ◆ ◆ ◆)!
+            for (int d_i = 0; d_i < 4; d_i++) {
                 float fd = float(d_i);
-                float du = (7.5 + fd * 10.5 + sin(t * 20.0 + fd * 1.9 + seed_off) * 1.2) * noz.w;
-                if (du > L * 0.78) break;
-                float rx = (4.2 - fd * 0.7) * noz.w;
-                float ry = (3.0 - fd * 0.55) * noz.w;
+                float du = (9.0 + fd * 14.2 + sin(t * 26.0 + fd * 1.9 + seed_off) * 1.1) * noz.w;
+                if (du > L * 0.84) break;
+                float rx = (5.4 - fd * 0.65) * noz.w;
+                float ry = (3.4 - fd * 0.45) * noz.w;
                 float md = abs(u - du) / max(1.0, rx) + abs(vp) / max(1.0, ry);
                 if (md < 1.0) {
-                    fcol = (md < 0.56) ? fire_ramp(7) : fire_ramp(6);
+                    fcol = (md < 0.48) ? jet_ramp(7) : ((md < 0.78) ? jet_ramp(6) : jet_ramp(5));
+                    // Electric cyan-violet shock glow halo on every diamond!
+                    light_buf += vec3(0.32, 0.78, 1.00) * (1.0 - md) * 0.26;
                 }
             }
             color_buf = fcol;
         }
     }
 
-    // 5. STREAKING VELOCITY SPARKS & DRIFTING EMBERS (spark + ember from pixelfx!)
-    for (int i = 0; i < 10; i++) {
+    // 4. SURROUNDING BLUE PLASMA PARTICLE SYSTEM (16 2-tone cyan/azure plasma droplets orbiting & streaming AROUND the jet!)
+    for (int i = 0; i < 16; i++) {
         float fi = float(i);
-        float life = 0.22 + hash11(fi * 6.7 + seed_off + 90.0) * 0.24;
-        float born = hash11(fi * 14.3 + seed_off + 90.0) * life;
-        float age = mod(t - born, life);
+        float life = 0.30 + hash11(fi * 9.3 + seed_off + 40.0) * 0.24;
+        float age = mod(t - hash11(fi * 17.3 + seed_off + 40.0) * life, life);
+        float k = age / life;
+        float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
+        float u0 = 3.0 + hash11(fi * 4.7 + seed_off) * (L * 0.74);
+        float pu = u0 + (102.0 + hash11(fi * 11.1 + seed_off) * 78.0) * age;
+        // Orbiting halo around the blue afterburner cone (stays visibly OUTSIDE the core sheath!)
+        float ring_r = 5.4 + hash11(fi * 23.1 + seed_off) * 5.2;
+        float swirl = sin(age * 15.0 + fi * 2.3) * (2.6 + 3.4 * k);
+        float pvp = side * ring_r * (0.68 + 0.92 * k) + swirl;
+        float rad = (1.65 + hash11(fi * 29.7 + seed_off) * 1.45) * (1.0 - k * 0.52);
+        float dist = length(vec2(u - pu, vp - pvp));
+        if (dist < rad + 0.35) {
+            int cidx = int(clamp(floor(6.2 - pow(k, 0.72) * 3.6), 2.0, 6.0));
+            vec3 pcol = jet_ramp(max(1, cidx - 2));
+            if (dist < rad * 0.72) pcol = jet_ramp(cidx);
+            if (cidx >= 5 && dist < rad * 0.38) pcol = jet_ramp(7);
+            color_buf = pcol;
+        }
+        // Individual soft electric-blue micro-glow around every surrounding plasma particle!
+        if (dist < rad * 3.6 + 2.8) {
+            float pg = pow(1.0 - dist / (rad * 3.6 + 2.8), 2.0);
+            light_buf += vec3(0.24, 0.74, 1.00) * pg * (1.0 - k) * 0.36;
+        }
+    }
+
+    // 5. HIGH-SPEED RAZOR-THIN 1px ELECTRIC CYAN-BLUE ION SPARKS STREAKING AROUND & AFT OF THE JET (18 needles!)
+    for (int i = 0; i < 18; i++) {
+        float fi = float(i);
+        float life = 0.17 + hash11(fi * 6.7 + seed_off + 90.0) * 0.21;
+        float age = mod(t - hash11(fi * 14.3 + seed_off + 90.0) * life, life);
         float k = 1.0 - age / life;
-        float u0 = 4.0 + hash11(fi * 2.9 + seed_off + 90.0) * (L * 0.55);
-        float v_par = 155.0 + hash11(fi * 8.1 + seed_off + 90.0) * 120.0;
-        float v_lat = (hash11(fi * 15.7 + seed_off + 90.0) - 0.5) * 68.0;
+        float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
+        float u0 = 4.0 + hash11(fi * 2.9 + seed_off + 90.0) * (L * 0.62);
+        float v_par = 195.0 + hash11(fi * 8.1 + seed_off + 90.0) * 135.0;
+        float v_lat = side * (18.0 + hash11(fi * 15.7 + seed_off + 90.0) * 48.0);
         float su = u0 + v_par * age;
-        float svp = (hash11(fi * 19.9 + seed_off + 90.0) - 0.5) * 5.0 + v_lat * age;
-        // 5px velocity-stretched crisp pixel spark needle!
-        float slen = mix(2.5, 6.5, k);
-        if (u >= su - slen && u <= su + 0.6 && abs(vp - svp) < 0.85) {
-            bool is_head = (u > su - slen * 0.45);
-            int sidx = (k > 0.6) ? (is_head ? 7 : 6) : ((k > 0.3) ? (is_head ? 6 : 4) : 3);
-            color_buf = fire_ramp(sidx);
-            light_buf += fire_ramp(sidx) * 0.35 * k;
+        float svp = side * (3.6 + hash11(fi * 19.9 + seed_off + 90.0) * 5.8) + v_lat * age;
+        float slen = mix(2.8, 7.8, k);
+        if (u >= su - slen && u <= su + 0.5 && abs(vp - svp) < 0.66) {
+            bool is_head = (u > su - slen * 0.36);
+            int sidx = (k > 0.55) ? (is_head ? 7 : 4) : ((k > 0.25) ? (is_head ? 5 : 3) : 2);
+            color_buf = jet_ramp(sidx);
+            light_buf += jet_ramp(sidx) * 0.34 * k;
         }
     }
 }
@@ -287,7 +267,6 @@ void fragment() {
     vec2 px_coord = floor(shifted_uv * res);
     vec2 px_uv = (px_coord + 0.5) / res;
     vec2 texel = 1.0 / native_res;
-    // Canonical 640x360 pixel coordinates for crisp consistent thruster scale
     vec2 fx_px = floor(shifted_uv * native_res) + 0.5;
 
     vec3 bg = render_arcade_backdrop(px_coord, res, time_sec);
@@ -301,7 +280,6 @@ void fragment() {
     if (is_hull > 0.5) {
         color_buf = col.rgb;
     } else if (enable_outlines) {
-        // CRISP BINARY 1px OUTER SILHOUETTE ONLY (zero fuzzy halo, never drawn on fire!)
         float n_l = step(0.5, texture(norm_depth_tex, px_uv + vec2(-texel.x, 0.0)).a);
         float n_r = step(0.5, texture(norm_depth_tex, px_uv + vec2( texel.x, 0.0)).a);
         float n_u = step(0.5, texture(norm_depth_tex, px_uv + vec2(0.0, -texel.y)).a);
@@ -311,14 +289,11 @@ void fragment() {
         }
     }
 
-    // Evaluate dual-buffer PixelFX twin thrusters (color_buf + additive light_buf!)
     vec3 light_buf = vec3(0.0);
-    // In coarse_before_mode, snap fx_px to coarse 320x180 grid too so BEFORE vs AFTER stays apples-to-apples!
     vec2 eval_px = coarse_before_mode ? ((floor(shifted_uv * res) + 0.5) * (native_res / res)) : fx_px;
-    eval_thruster(eval_px, nozzle0, thrust_dir, 11.3, time_sec, is_hull, hull_depth, color_buf, light_buf);
-    eval_thruster(eval_px, nozzle1, thrust_dir, 47.9, time_sec, is_hull, hull_depth, color_buf, light_buf);
+    eval_fighter_afterburner(eval_px, nozzle0, thrust_dir, 11.3, time_sec, is_hull, hull_depth, color_buf, light_buf);
+    eval_fighter_afterburner(eval_px, nozzle1, thrust_dir, 47.9, time_sec, is_hull, hull_depth, color_buf, light_buf);
 
-    // Final dual-buffer composite: crisp pixel COLOR + soft radial additive LIGHT!
     vec3 final_rgb = min(vec3(1.0), color_buf + light_buf);
     COLOR = vec4(final_rgb, 1.0);
 }

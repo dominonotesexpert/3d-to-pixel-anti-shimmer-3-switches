@@ -1,5 +1,5 @@
 extends Node
-## Interactive Razor-Sharp 60 FPS 3D-to-Pixel Starfighter Lab + PixelFX Dual-Buffer Thruster VFX (Godot 4.7.2)
+## Interactive Razor-Sharp 60 FPS 3D-to-Pixel Starfighter Lab + Supersonic Blue Afterburner & Plasma Particle System (Godot 4.7.2)
 ## Controls:
 ##   1 = Switch 1: 1:1 Texel-Matched Grid (640x360) + Sub-Pixel Camera Snap
 ##   2 = Switch 2: Pure NEAREST (Zero MSAA/Mipmap Blur) + Crisp 3-Band Cel Light
