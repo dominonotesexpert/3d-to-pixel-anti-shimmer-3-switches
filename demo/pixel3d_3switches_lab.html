@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Razor-Sharp 3D-to-Pixel Lab · 3 Switches + Blue Jet Plasma VFX</title>
+<title>Razor-Sharp 3D-to-Pixel Lab · 3 Switches + Mach Shock Afterburner</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -43,8 +43,8 @@
 </head>
 <body>
   <div class="header">
-    <h1>RAZOR-SHARP 3D-TO-PIXEL LAB · 3 SWITCHES + BLUE JET PLASMA VFX</h1>
-    <div class="sub">Real-Time WebGL2 (640×360 Exact Grid) · Pure NEAREST + Blue Mach Diamonds & Surrounding Plasma Particles</div>
+    <h1>RAZOR-SHARP 3D-TO-PIXEL LAB · 3 SWITCHES + MACH SHOCK AFTERBURNER</h1>
+    <div class="sub">Real-Time WebGL2 (640×360 Exact Grid) · Pure NEAREST + Blue-Violet Sheath & 6 X-Wave Mach Diamonds</div>
   </div>
   <div class="stage-wrap">
     <canvas id="gl" width="1280" height="720"></canvas>
@@ -58,7 +58,7 @@
     <button id="bRoll" class="act" style="margin-left:auto;">Barrel Roll (Space)</button>
   </div>
   <div class="note">
-    Toggle <b>Switch 2 OFF</b> to see how linear mipmaps turn the cyan canopy, hazard chevrons, and red stripes into blurry patches. Turn <b>Switches 1–3 ON</b> for 100% razor-sharp 60 FPS pixel art with a supersonic fighter-jet blue afterburner & surrounding blue plasma particle system (de Laval electric-blue sheath, 4 breathing Mach shock diamonds, 16 surrounding 2-tone cyan plasma droplets, 18 razor-thin ion sparks & electric-blue additive glow).
+    Toggle <b>Switch 2 OFF</b> to see how linear mipmaps turn the cyan canopy, hazard chevrons, and red stripes into blurry patches. Turn <b>Switches 1–3 ON</b> for 100% razor-sharp 60 FPS pixel art with authentic supersonic fighter-jet afterburners (electric blue-violet outer sheath, 6 glowing peach-gold/white X-wave Mach shock diamonds, tight ionized shear streaks & dual-buffer atmospheric glow).
   </div>
 
 <script>
@@ -233,15 +233,20 @@ float vnoise(vec2 p) {
 }
 float fbm2(vec2 p) { return (vnoise(p)*0.65 + vnoise(p*2.13 + vec2(17.3,9.1))*0.35) * 2.0 - 1.0; }
 
-vec3 jetRamp(int i) {
-  if (i <= 0) return vec3(0.055, 0.075, 0.240);
-  if (i == 1) return vec3(0.110, 0.195, 0.560);
-  if (i == 2) return vec3(0.170, 0.345, 0.860);
-  if (i == 3) return vec3(0.245, 0.580, 1.000);
-  if (i == 4) return vec3(0.380, 0.800, 1.000);
-  if (i == 5) return vec3(0.660, 0.935, 1.000);
-  if (i == 6) return vec3(0.880, 0.985, 1.000);
-  return vec3(1.000, 1.000, 1.000);
+vec3 sheathRamp(int i) {
+  if (i <= 0) return vec3(0.118, 0.184, 0.541);
+  if (i == 1) return vec3(0.200, 0.345, 0.910);
+  if (i == 2) return vec3(0.361, 0.388, 1.000);
+  if (i == 3) return vec3(0.541, 0.329, 0.949);
+  return vec3(0.745, 0.337, 0.831);
+}
+vec3 diamondRamp(int i) {
+  if (i <= 0) return vec3(0.765, 0.345, 0.840);
+  if (i == 1) return vec3(0.945, 0.435, 0.560);
+  if (i == 2) return vec3(1.000, 0.612, 0.388);
+  if (i == 3) return vec3(1.000, 0.820, 0.541);
+  if (i == 4) return vec3(1.000, 0.935, 0.820);
+  return vec3(1.000, 0.990, 0.965);
 }
 
 vec3 backdrop(vec2 px, vec2 res, float t) {
@@ -271,91 +276,92 @@ void evalThruster(vec2 px, vec4 noz, vec2 dir, float seedOff, float t, float isH
   vec2 perp = vec2(-dir.y, dir.x), rel = px - noz.xy;
   float u = dot(rel, dir), vp = dot(rel, perp);
   float fr = floor(t * 30.0);
-  float L = 78.0 * noz.w * (0.93 + 0.06*sin(t*28.0 + seedOff) + 0.05*(hash11(fr*1.37 + seedOff) - 0.5));
-  if (u < -16.0 || u > L + 125.0 || abs(vp) > 56.0) return;
+  float L = 114.0 * noz.w * (0.96 + 0.03*sin(t*34.0 + seedOff) + 0.025*(hash11(fr*1.37 + seedOff) - 0.5));
+  if (u < -14.0 || u > L + 36.0 || abs(vp) > 42.0) return;
 
   float fxD = noz.z + u * uDepthSlope;
   bool behind = (isHull > 0.5) && (hullD < fxD - 0.008);
 
-  float dNoz = length(rel - dir * 5.0);
-  if (dNoz < 30.0) lightBuf += vec3(0.28, 0.74, 1.00) * pow(1.0 - dNoz/30.0, 2.0) * 0.46;
-  float dMid = length(rel - dir * (L * 0.42));
-  if (dMid < 66.0) lightBuf += vec3(0.16, 0.36, 1.00) * pow(1.0 - dMid/66.0, 2.0) * 0.28;
+  if (u >= -12.0 && u <= L + 22.0) {
+    float qg = clamp(u / max(1.0, L), 0.0, 1.0);
+    float dAxis = abs(vp) / max(1.0, mix(22.0, 12.0, qg) * noz.w);
+    if (dAxis < 1.0) {
+      float aEnv = smoothstep(-10.0, 3.0, u) * pow(1.0 - smoothstep(0.45, 1.15, u / max(1.0, L)), 1.35);
+      lightBuf += vec3(0.24, 0.44, 1.00) * pow(1.0 - dAxis, 2.1) * aEnv * 0.38;
+    }
+  }
+  float dNoz = length(rel - dir * 2.5);
+  if (dNoz < 28.0) lightBuf += vec3(0.32, 0.50, 1.00) * pow(1.0 - dNoz/28.0, 2.0) * 0.42;
   if (behind) return;
 
-  // 1. Surrounding outer ionized cobalt-violet plasma embers
-  for (int i=0; i<12; i++) {
-    float fi = float(i), life = 0.42 + hash11(fi*7.1 + seedOff)*0.28;
-    float age = mod(t - hash11(fi*13.7 + seedOff)*life, life), k = age / life;
-    float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
-    float pu = L*(0.25 + hash11(fi*3.3 + seedOff)*0.45) + (120.0 + hash11(fi*5.9 + seedOff)*70.0)*age;
-    float pvp = side*(6.0 + hash11(fi*19.1 + seedOff)*7.5)*(0.7 + 1.1*k) + sin(age*11.0 + fi*1.9)*2.2;
-    float dist = length(vec2(u - pu, vp - pvp));
-    if (dist < mix(1.35, 0.65, k)) colBuf = (k < 0.45) ? jetRamp(3) : ((k < 0.78) ? jetRamp(2) : jetRamp(1));
-    if (dist < 4.5) lightBuf += vec3(0.20, 0.44, 1.00) * pow(1.0 - dist/4.5, 2.0) * (1.0 - k) * 0.24;
-  }
+  if (u >= -2.5 && u <= L * 1.04) {
+    float q = clamp(u / max(1.0, L), 0.0, 1.04);
+    float qm = min(q, 1.0);
+    float w = (9.6 * (1.0 - 0.38*qm - 0.36*qm*qm*qm)) * noz.w;
+    w = max(1.6, w * (1.0 + 0.05*sin(q*34.0 - t*18.0 + seedOff)*(1.0 - q*0.5)));
+    float n = fbm2(vec2(vp*0.28 + seedOff*3.1, u*0.15 - t*48.0));
+    float rq = abs(vp)/w + n*mix(0.045, 0.22, q);
+    float tipA = pow(max(0.0, 1.0 - smoothstep(0.48, 1.04, q)), 1.55);
 
-  // 2. Supersonic blue afterburner sheath + de Laval shock wave + 4 distinct Mach shock diamonds
-  if (u >= -1.0 && u <= L * 1.10) {
-    float q = clamp(u / max(1.0, L), 0.0, 1.15);
-    float swell = mix(4.6, 6.8, smoothstep(0.0, 0.14, q));
-    float swave = 1.0 + 0.11 * sin(q * 24.0 - t * 22.0 + seedOff);
-    float w = max(0.85, swell * swave * (1.0 - 0.88*pow(min(q, 1.0), 1.38)));
-    float n = fbm2(vec2(vp*0.26 + seedOff*3.1, u*0.15 - t*36.0));
-    float eq = abs(vp)/w + n*(0.12 + 0.34*min(q, 1.0));
-    if (eq <= 1.08) {
-      float heat = (1.0 - q*0.92)*0.86 - eq*0.76 + n*0.14;
-      vec3 fc = (eq > 0.80) ? ((heat > 0.14) ? jetRamp(2) : jetRamp(1)) :
-        jetRamp((heat>0.62)?5:(heat>0.40)?4:(heat>0.20)?3:2);
-      if (u >= 0.0 && u < 4.5 && abs(vp) < w*0.58) fc = (abs(vp) < w*0.34) ? jetRamp(7) : jetRamp(6);
-      for (int di=0; di<4; di++) {
-        float fd = float(di), du = (9.0 + fd*14.2 + sin(t*26.0 + fd*1.9 + seedOff)*1.1)*noz.w;
-        if (du > L*0.84) break;
-        float md = abs(u - du)/max(1.0,(5.4 - fd*0.65)*noz.w) + abs(vp)/max(1.0,(3.4 - fd*0.45)*noz.w);
-        if (md < 1.0) {
-          fc = (md < 0.48) ? jetRamp(7) : ((md < 0.78) ? jetRamp(6) : jetRamp(5));
-          lightBuf += vec3(0.32, 0.78, 1.00) * (1.0 - md) * 0.26;
+    if (rq <= 1.12 && tipA > 0.04) {
+      float streak = 0.5 + 0.5*sin(vp*1.35 + seedOff + n*2.0);
+      float nearNoz = 1.0 - smoothstep(0.0, 0.26, q);
+      float iz = clamp(1.0 - rq*1.22 + nearNoz*0.14*streak, 0.0, 1.0);
+      int si = (iz>0.66)?4:(iz>0.44)?3:(iz>0.24)?2:(iz>0.09)?1:0;
+      if (q < 0.48 && rq > 0.54 && rq < 1.04) si = (rq > 0.80) ? 1 : 2;
+      vec3 pCol = sheathRamp(si);
+      float edgeS = clamp((1.12 - rq)/0.34, 0.0, 1.0);
+      float sAlpha = floor(clamp(tipA * mix(0.34, 0.94, edgeS) * mix(0.88, 1.0, nearNoz), 0.0, 0.96) * 5.0 + 0.35) / 5.0;
+
+      float shock = 0.0;
+      for (int di=0; di<6; di++) {
+        float fd = float(di), du = (7.8 + fd*16.0 - fd*fd*0.30 + sin(t*30.0 + fd*1.7 + seedOff)*0.45)*noz.w;
+        if (du > L*0.90) break;
+        float dx = (u - du)/max(1.0, (9.2 - fd*0.42)*noz.w), dy = abs(vp)/max(1.0, (6.8 - fd*0.45)*noz.w), adx = abs(dx);
+        if (adx < 1.08 && dy < 1.08) {
+          float amp = max(0.32, 1.04 - fd*0.105);
+          float core = max(0.0, 1.0 - (adx*1.08 + dy*1.26)) * 1.24;
+          float xArm = max(0.0, 1.0 - abs(dy - adx*0.80)/0.32) * (1.0 - adx*0.38) * step(dy, 0.95) * 0.84;
+          shock = max(shock, max(core, xArm) * amp * (0.94 + 0.12*n));
         }
       }
-      colBuf = fc;
+      if (u >= -2.0 && u < 7.5 && rq < 0.70) shock = max(shock, (1.0 - rq/0.70)*(0.82 + 0.22*streak));
+      if (shock > 0.18) {
+        int di2 = (shock>0.94)?5:(shock>0.74)?4:(shock>0.54)?3:(shock>0.36)?2:(shock>0.24)?1:0;
+        pCol = diamondRamp(di2);
+        sAlpha = floor(max(sAlpha, clamp(shock*1.28*tipA, 0.25, 1.0)) * 5.0 + 0.45) / 5.0;
+        if (shock > 0.48) lightBuf += vec3(1.00, 0.58, 0.64) * (shock - 0.48) * 0.44 * tipA;
+      }
+      colBuf = mix(colBuf, pCol, clamp(sAlpha, 0.0, 1.0));
     }
   }
 
-  // 3. Surrounding blue plasma droplets (16 2-tone cyan/azure energy motes orbiting & streaming around the jet!)
-  for (int i=0; i<16; i++) {
-    float fi = float(i), life = 0.30 + hash11(fi*9.3 + seedOff + 40.0)*0.24;
-    float age = mod(t - hash11(fi*17.3 + seedOff + 40.0)*life, life), k = age / life;
+  for (int i=0; i<14; i++) {
+    float fi = float(i), life = 0.16 + hash11(fi*7.3 + seedOff + 31.0)*0.14;
+    float age = mod(t - hash11(fi*15.1 + seedOff + 31.0)*life, life), k = age / life;
     float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
-    float pu = 3.0 + hash11(fi*4.7 + seedOff)*(L*0.74) + (102.0 + hash11(fi*11.1 + seedOff)*78.0)*age;
-    float ringR = 5.4 + hash11(fi*23.1 + seedOff)*5.2;
-    float pvp = side*ringR*(0.68 + 0.92*k) + sin(age*15.0 + fi*2.3)*(2.6 + 3.4*k);
-    float rad = (1.65 + hash11(fi*29.7 + seedOff)*1.45)*(1.0 - k*0.52);
-    float dist = length(vec2(u - pu, vp - pvp));
-    if (dist < rad + 0.35) {
-      int cidx = int(clamp(floor(6.2 - pow(k, 0.72)*3.6), 2.0, 6.0));
-      vec3 pc = jetRamp(max(1, cidx - 2));
-      if (dist < rad*0.72) pc = jetRamp(cidx);
-      if (cidx >= 5 && dist < rad*0.38) pc = jetRamp(7);
-      colBuf = pc;
-    }
-    if (dist < rad*3.6 + 2.8) {
-      lightBuf += vec3(0.24, 0.74, 1.00) * pow(1.0 - dist/(rad*3.6 + 2.8), 2.0) * (1.0 - k) * 0.36;
+    float su = 2.0 + hash11(fi*3.7 + seedOff + 31.0)*(L*0.45) + (240.0 + hash11(fi*9.1 + seedOff)*130.0)*age;
+    if (su > L*1.15) continue;
+    float qp = clamp(su / max(1.0, L), 0.0, 1.0);
+    float wAt = (9.6 * (1.0 - 0.38*qp - 0.36*qp*qp*qp)) * noz.w;
+    float svp = side * wAt * (0.86 + 0.34*hash11(fi*19.7 + seedOff + 31.0) + 0.16*k);
+    float slen = mix(6.5, 2.5, k);
+    if (u >= su - slen && u <= su + 0.5 && abs(vp - svp) < 0.62) {
+      vec3 sc = (k < 0.45) ? sheathRamp(2) : ((k < 0.78) ? sheathRamp(1) : sheathRamp(0));
+      colBuf = mix(colBuf, sc, (1.0 - k) * 0.85);
+      lightBuf += vec3(0.32, 0.52, 1.00) * (1.0 - k) * 0.24;
     }
   }
-
-  // 4. High-speed razor-thin 1px electric cyan-blue ion sparks streaking around & aft of the jet (18 needles!)
-  for (int i=0; i<18; i++) {
-    float fi = float(i), life = 0.17 + hash11(fi*6.7 + seedOff + 90.0)*0.21;
-    float age = mod(t - hash11(fi*14.3 + seedOff + 90.0)*life, life), k = 1.0 - age / life;
-    float side = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
-    float su = 4.0 + hash11(fi*2.9 + seedOff + 90.0)*(L*0.62) + (195.0 + hash11(fi*8.1 + seedOff + 90.0)*135.0)*age;
-    float svp = side*(3.6 + hash11(fi*19.9 + seedOff + 90.0)*5.8) + side*(18.0 + hash11(fi*15.7 + seedOff + 90.0)*48.0)*age;
-    float slen = mix(2.8, 7.8, k);
-    if (u >= su - slen && u <= su + 0.5 && abs(vp - svp) < 0.66) {
-      bool hd = (u > su - slen*0.36);
-      int si = (k>0.55)?(hd?7:4):((k>0.25)?(hd?5:3):2);
-      colBuf = jetRamp(si);
-      lightBuf += jetRamp(si) * 0.34 * k;
+  for (int i=0; i<8; i++) {
+    float fi = float(i), life = 0.14 + hash11(fi*6.1 + seedOff + 83.0)*0.14;
+    float age = mod(t - hash11(fi*13.9 + seedOff + 83.0)*life, life), k = 1.0 - age / life;
+    float su = 8.0 + hash11(fi*2.9 + seedOff + 83.0)*(L*0.55) + (270.0 + hash11(fi*8.3 + seedOff)*140.0)*age;
+    float svp = (hash11(fi*17.7 + seedOff + 83.0) - 0.5) * 7.5 * noz.w;
+    float slen = mix(2.0, 5.5, k);
+    if (u >= su - slen && u <= su + 0.5 && abs(vp - svp) < 0.55) {
+      vec3 spc = (k > 0.55) ? diamondRamp(3) : ((k > 0.25) ? diamondRamp(1) : sheathRamp(2));
+      colBuf = mix(colBuf, spc, k * 0.85);
+      lightBuf += spc * 0.22 * k;
     }
   }
 }
